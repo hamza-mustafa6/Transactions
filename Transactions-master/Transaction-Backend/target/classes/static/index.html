@@ -1,0 +1,193 @@
+<!doctype html>
+<html>
+<head>
+  <meta charset="utf-8">
+  <title>Minimal UI</title>
+</head>
+<body>
+  <h1>Minimal Controls</h1>
+
+  <!-- AUTH -->
+  <section>
+    <h2>Register</h2>
+    <input id="regUser" placeholder="username">
+    <input id="regPass" placeholder="password" type="password">
+    <button id="btnRegister">Register</button>
+    <span id="regMsg"></span>
+  </section>
+
+  <section>
+    <h2>Login</h2>
+    <input id="loginUser" placeholder="username">
+    <input id="loginPass" placeholder="password" type="password">
+    <button id="btnLogin">Login</button>
+    <div>JWT: <code id="tokenPreview">none</code></div>
+    <span id="loginMsg"></span>
+  </section>
+
+  <hr>
+
+  <!-- ACCOUNTS -->
+  <section>
+    <h2>Accounts</h2>
+
+    <div>
+      <button id="btnList">List (GET /api/v1/account)</button>
+      <span id="listMsg"></span>
+      <pre id="listOut" style="background:#f3f3f3; padding:8px; max-width:800px;"></pre>
+    </div>
+
+    <div style="margin-top:12px;">
+      <h3>Create (POST JSON)</h3>
+      <input id="accNumber" placeholder="accountNumber (e.g. 12345)">
+      <input id="accAmount" placeholder="amount (e.g. 100)">
+      <input id="accCurrency" placeholder="currency (USD/JOD/EUR)">
+      <input id="accDate" placeholder="transactionDate (e.g. 2025-11-05)">
+      <button id="btnCreate">Create</button>
+      <span id="createMsg"></span>
+    </div>
+
+    <div style="margin-top:12px;">
+      <h3>Upload (POST multipart, field name: file)</h3>
+      <input id="fileInput" type="file" />
+      <button id="btnUpload">Upload</button>
+      <span id="uploadMsg"></span>
+    </div>
+
+    <div style="margin-top:12px;">
+      <h3>Update amount (PUT)</h3>
+      <input id="updNumber" placeholder="accountNumber">
+      <input id="updAmount" placeholder="amount">
+      <button id="btnUpdate">Update</button>
+      <span id="updateMsg"></span>
+    </div>
+
+    <div style="margin-top:12px;">
+      <h3>Delete (DELETE)</h3>
+      <input id="delNumber" placeholder="accountNumber">
+      <button id="btnDelete">Delete</button>
+      <span id="deleteMsg"></span>
+    </div>
+  </section>
+
+  <script>
+    let token = null;
+    const $ = id => document.getElementById(id);
+    const setToken = t => {
+      token = t;
+      $('tokenPreview').textContent = t ? (t.slice(0,16) + '…') : 'none';
+    };
+
+    async function postJson(url, body, needAuth=false) {
+      const headers = { 'Content-Type': 'application/json' };
+      if (needAuth && token) headers['Authorization'] = 'Bearer ' + token;
+      const res = await fetch(url, { method:'POST', headers, body: JSON.stringify(body) });
+      return res;
+    }
+    async function getJson(url) {
+      const headers = token ? { 'Authorization':'Bearer ' + token } : {};
+      const res = await fetch(url, { headers });
+      return res;
+    }
+    async function put(url) {
+      const headers = token ? { 'Authorization':'Bearer ' + token } : {};
+      const res = await fetch(url, { method:'PUT', headers });
+      return res;
+    }
+    async function del(url) {
+      const headers = token ? { 'Authorization':'Bearer ' + token } : {};
+      const res = await fetch(url, { method:'DELETE', headers });
+      return res;
+    }
+
+    // Register
+    $('btnRegister').onclick = async () => {
+      $('regMsg').textContent = '…';
+      try {
+        const res = await postJson('/auth/register', {
+          username: $('regUser').value.trim(),
+          password: $('regPass').value
+        }, false);
+        $('regMsg').textContent = res.status === 201 ? 'created' : ('err ' + res.status + ' ' + await res.text());
+      } catch(e){ $('regMsg').textContent = 'err ' + e.message; }
+    };
+
+    // Login -> expects { "token": "<jwt>" }
+    $('btnLogin').onclick = async () => {
+      $('loginMsg').textContent = '…';
+      try {
+        const res = await postJson('/auth/login', {
+          username: $('loginUser').value.trim(),
+          password: $('loginPass').value
+        }, false);
+        if (!res.ok) return $('loginMsg').textContent = 'err ' + res.status + ' ' + await res.text();
+        const data = await res.json();
+        setToken(data.token || data.accessToken || data.jwt || null);
+        $('loginMsg').textContent = token ? 'ok' : 'no token';
+      } catch(e){ $('loginMsg').textContent = 'err ' + e.message; }
+    };
+
+    // List
+    $('btnList').onclick = async () => {
+      $('listMsg').textContent = '…';
+      $('listOut').textContent = '';
+      try {
+        const res = await getJson('/api/v1/account');
+        const text = await res.text();
+        $('listMsg').textContent = res.ok ? 'ok' : ('err ' + res.status);
+        $('listOut').textContent = text;
+      } catch(e){ $('listMsg').textContent = 'err ' + e.message; }
+    };
+
+    // Create
+    $('btnCreate').onclick = async () => {
+      $('createMsg').textContent = '…';
+      try {
+        const body = {
+          accountNumber: $('accNumber').value.trim(),
+          amount: Number($('accAmount').value),
+          currency: $('accCurrency').value.trim(),
+          transactionDate: $('accDate').value.trim()
+        };
+        const res = await postJson('/api/v1/account', body, true);
+        $('createMsg').textContent = res.ok ? 'ok' : ('err ' + res.status + ' ' + await res.text());
+      } catch(e){ $('createMsg').textContent = 'err ' + e.message; }
+    };
+
+    // Upload (multipart, field name must be "file")
+    $('btnUpload').onclick = async () => {
+      $('uploadMsg').textContent = '…';
+      try {
+        const f = $('fileInput').files[0];
+        if (!f) { $('uploadMsg').textContent = 'pick a file'; return; }
+        const fd = new FormData();
+        fd.append('file', f);
+        const headers = token ? { 'Authorization':'Bearer ' + token } : {};
+        const res = await fetch('/api/v1/account', { method:'POST', headers, body: fd });
+        $('uploadMsg').textContent = res.ok ? 'ok' : ('err ' + res.status + ' ' + await res.text());
+      } catch(e){ $('uploadMsg').textContent = 'err ' + e.message; }
+    };
+
+    // Update amount
+    $('btnUpdate').onclick = async () => {
+      $('updateMsg').textContent = '…';
+      try {
+        const n = $('updNumber').value.trim();
+        const a = $('updAmount').value.trim();
+        const res = await put(`/api/v1/account/${encodeURIComponent(n)}?amount=${encodeURIComponent(a)}`);
+        $('updateMsg').textContent = res.ok ? 'ok' : ('err ' + res.status + ' ' + await res.text());
+      } catch(e){ $('updateMsg').textContent = 'err ' + e.message; }
+    };
+
+    // Delete
+    $('btnDelete').onclick = async () => {
+      $('deleteMsg').textContent = '…';
+      try {
+        const n = $('delNumber').value.trim();
+        const res = await del(`/api/v1/account/${encodeURIComponent(n)}`);
+        $('deleteMsg').textContent = res.ok ? 'ok' : ('err ' + res.status + ' ' + await res.text());
+      } catch(e){ $('deleteMsg').textContent = 'err ' + e.message; }
+    };
+  </script>
+</body>
+</html>
